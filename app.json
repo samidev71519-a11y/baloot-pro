@@ -5,7 +5,9 @@
     "scheme": "balootpro",
     "version": "1.0.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "automatic",
+    "icon": "./assets/majlis/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#052D26",
     "newArchEnabled": true,
     "plugins": ["expo-router"],
     "experiments": {
@@ -15,10 +17,15 @@
       "supportsTablet": true
     },
     "android": {
-      "package": "com.samidev71519.balootpro"
+      "package": "com.samidev71519.balootpro",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/majlis/adaptive.png",
+        "backgroundColor": "#073F32"
+      }
     },
     "web": {
-      "bundler": "metro"
+      "bundler": "metro",
+      "favicon": "./assets/majlis/icon.png"
     }
   }
 }
