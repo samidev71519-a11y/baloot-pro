@@ -1,553 +1,200 @@
-
-import { useEffect, useState } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useFonts } from 'expo-font';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  SafeAreaView,
-  ScrollView,
-  StatusBar,
-  Alert,
+  ActivityIndicator, Image, Keyboard, KeyboardAvoidingView, Platform, ScrollView,
+  StyleSheet, Text, TextInput, View, useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { board, play, TARGET, type Move, type Result, type Side } from '../src/match';
+import { MatchSheet, type Sheet } from '../src/MatchSheet';
+import { ScoreCard, Stepper } from '../src/ScoreCard';
+import { useMatchStorage } from '../src/storage';
+import { Action, Brand, fonts, gold, Icon, ink, ui } from '../src/ui';
 
-const MATCH_STORAGE_KEY = 'baloot-pro/current-match/v1';
+function margin(points: number) {
+  if (points === 1) return 'بفارق نقطة واحدة';
+  if (points === 2) return 'بفارق نقطتين';
+  return 'بفارق ' + points + (points % 100 >= 3 && points % 100 <= 10 ? ' نقاط' : ' نقطة');
+}
 
-type RoundEntry = { round: number; score1: number; score2: number };
-
-type SavedMatch = {
-  version: 1;
-  captain1: string;
-  captain2: string;
-  score1: string;
-  score2: string;
-  total1: number;
-  total2: number;
-  round: number;
-  history: RoundEntry[];
-};
-
-function isSavedMatch(value: unknown): value is SavedMatch {
-  if (typeof value !== 'object' || value === null) return false;
-  const match = value as Partial<SavedMatch>;
-  if (
-    match.version !== 1 ||
-    typeof match.captain1 !== 'string' ||
-    typeof match.captain2 !== 'string' ||
-    typeof match.score1 !== 'string' ||
-    typeof match.score2 !== 'string' ||
-    !Number.isSafeInteger(match.total1) ||
-    !Number.isSafeInteger(match.total2) ||
-    !Number.isSafeInteger(match.round) ||
-    (match.round ?? 0) < 1 ||
-    !Array.isArray(match.history)
-  ) {
-    return false;
-  }
-
+function Ornament({ flip }: { flip?: boolean }) {
   return (
-    match.history.every(
-      (entry) =>
-        typeof entry === 'object' &&
-        entry !== null &&
-        Number.isSafeInteger(entry.round) &&
-        Number.isSafeInteger(entry.score1) &&
-        Number.isSafeInteger(entry.score2) &&
-        entry.round > 0 &&
-        entry.score1 >= 0 &&
-        entry.score2 >= 0,
-    ) &&
-    match.round === match.history.length + 1 &&
-    match.total1 === match.history.reduce((sum, entry) => sum + entry.score1, 0) &&
-    match.total2 === match.history.reduce((sum, entry) => sum + entry.score2, 0)
+    <View style={[flip ? ui.rtl : ui.row, { gap: 3 }]}>
+      <View style={{ height: 1, width: 33, backgroundColor: '#E7C48185' }} />
+      <Icon name="ornament" flip={!flip} size={29} />
+    </View>
   );
 }
 
 export default function HomeScreen() {
-  const winningScore = 152;
-  const [captain1, setCaptain1] = useState('محمد');
-  const [captain2, setCaptain2] = useState('صالح');
-  const [score1, setScore1] = useState('');
-  const [score2, setScore2] = useState('');
-  const [total1, setTotal1] = useState(0);
-  const [total2, setTotal2] = useState(0);
-  const [round, setRound] = useState(1);
-  const [history, setHistory] = useState<RoundEntry[]>([]);
-  const [storageReady, setStorageReady] = useState(false);
-  const [storageAvailable, setStorageAvailable] = useState(true);
-
+  const [loaded, fontError] = useFonts(fonts);
+  const { match, update, status } = useMatchStorage();
+  const { height, width } = useWindowDimensions();
+  const safe = useSafeAreaInsets();
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const first = useRef<ComponentRef<typeof TextInput>>(null);
+  const second = useRef<ComponentRef<typeof TextInput>>(null);
+  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [message, setMessage] = useState<Omit<Result, 'match'>>({});
   useEffect(() => {
-    let isMounted = true;
+    if (!message.notice) return;
+    const timer = setTimeout(() => setMessage({}), 2400);
+    return () => clearTimeout(timer);
+  }, [message]);
 
-    const restoreMatch = async () => {
-      try {
-        const savedValue = await AsyncStorage.getItem(MATCH_STORAGE_KEY);
-        if (savedValue !== null) {
-          const parsed: unknown = JSON.parse(savedValue);
-          if (isSavedMatch(parsed)) {
-            setCaptain1(parsed.captain1);
-            setCaptain2(parsed.captain2);
-            setScore1(parsed.score1);
-            setScore2(parsed.score2);
-            setTotal1(parsed.total1);
-            setTotal2(parsed.total2);
-            setRound(parsed.round);
-            setHistory(parsed.history);
-          } else {
-            console.warn('Saved Baloot Pro match has an unsupported format.');
-            setStorageAvailable(false);
-          }
-        }
-      } catch (error) {
-        console.error('Could not restore the saved Baloot Pro match.', error);
-        setStorageAvailable(false);
-      } finally {
-        if (isMounted) setStorageReady(true);
-      }
-    };
-
-    void restoreMatch();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!storageReady || !storageAvailable) return;
-
-    const savedMatch: SavedMatch = {
-      version: 1,
-      captain1,
-      captain2,
-      score1,
-      score2,
-      total1,
-      total2,
-      round,
-      history,
-    };
-
-    void AsyncStorage.setItem(MATCH_STORAGE_KEY, JSON.stringify(savedMatch)).catch(
-      (error) => {
-        console.error('Could not save the Baloot Pro match.', error);
-        setStorageAvailable(false);
-      },
-    );
-  }, [captain1, captain2, score1, score2, total1, total2, round, history, storageReady, storageAvailable]);
-  const matchFinished =
-    (total1 >= winningScore || total2 >= winningScore) && total1 !== total2;
-  const winner =
-    matchFinished ? (total1 > total2 ? captain1 : captain2) : null;
-
-  if (!storageReady) {
-    return (
-      <SafeAreaView style={[styles.safe, styles.loading]}>
-        <Text style={styles.sectionHint}>جارٍ استعادة المباراة...</Text>
-      </SafeAreaView>
-    );
+  if (!match || (!loaded && !fontError)) {
+    return <View style={[styles.page, ui.row]}><ActivityIndicator size="large" color={gold} /></View>;
   }
 
-  const addRound = () => {
-    if (matchFinished) return;
+  const available = height - safe.top - safe.bottom;
+  const compact = available < 710;
+  const tiny = available < 610;
+  const narrow = width < 370;
+  const spacing = tiny ? 10 : compact ? 15 : Math.min(25, available * .028);
+  const gap = narrow ? 28 : Math.min(width * .088, 62);
+  const padding = Math.max(narrow ? 10 : 16, safe.left, safe.right);
+  const cardWidth = (Math.min(682, width - 2 * padding) - gap) / 2;
+  const cardHeight = tiny ? 190 : Math.min(312, Math.max(204, Math.min(width * .62, available * .341)));
+  const { totals, round, winner, tiebreak } = board(match);
+  const finished = winner !== null;
+  const title = finished ? 'انتهت المباراة' : (tiebreak ? 'جولة الحسم ' : 'الجولة ') + round;
+  const target = finished ? 'الجولة ' + round : tiebreak ? 'تعادل عند ' + totals[0] + ' نقطة' : 'الهدف ' + TARGET + ' نقطة';
 
-    if (score1.trim() === '' || score2.trim() === '') {
-      Alert.alert('تنبيه', 'أدخل نقاط الفريقين أولاً');
-      return;
-    }
-
-    const p1 = Number(score1);
-    const p2 = Number(score2);
-
-    if (
-      !Number.isInteger(p1) ||
-      !Number.isInteger(p2) ||
-      p1 < 0 ||
-      p2 < 0
-    ) {
-      Alert.alert('تنبيه', 'أدخل نقاطًا صحيحة وغير سالبة');
-      return;
-    }
-
-    setHistory([...history, { round, score1: p1, score2: p2 }]);
-    setTotal1(total1 + p1);
-    setTotal2(total2 + p2);
-    setRound(round + 1);
-    setScore1('');
-    setScore2('');
+  const open = (next: Sheet) => {
+    Keyboard.dismiss();
+    setMessage({});
+    setSheet(next);
   };
 
-  const resetMatch = () => {
-    Alert.alert('إعادة المباراة', 'هل تريد تصفير جميع النتائج؟', [
-      { text: 'إلغاء', style: 'cancel' },
-      {
-        text: 'تصفير',
-        style: 'destructive',
-        onPress: () => {
-          setTotal1(0);
-          setTotal2(0);
-          setRound(1);
-          setScore1('');
-          setScore2('');
-          setHistory([]);
-        },
-      },
-    ]);
+  const act = (move: Move) => {
+    const { match: next, ...feedback } = play(match, move);
+    setSheet(null);
+    setMessage(feedback);
+    update(next, move.type === 'restart');
+    if (feedback.side !== undefined) {
+      (feedback.side === 0 ? first : second).current?.focus();
+    } else if (move.type === 'add' || move.type === 'restart') {
+      Keyboard.dismiss();
+      scroll.current?.scrollTo({ y: 0, animated: false });
+    }
   };
+
+  const card = (side: Side) => (
+    <ScoreCard side={side} width={cardWidth} height={cardHeight} name={match.names[side]} total={totals[side]}
+      small={narrow || tiny} tiebreak={tiebreak} winner={winner} onEdit={() => open({ kind: 'rename', side })} />
+  );
+  const stepper = (side: Side) => (
+    <Stepper side={side} name={match.names[side]} value={match.draft[side]} invalid={message.side === side}
+      compact={compact} narrow={narrow} inputRef={side === 0 ? first : second}
+      onInput={value => act({ type: 'input', value, side })} onStep={delta => act({ type: 'step', side, delta })}
+      onSubmit={() => side === 0 ? second.current?.focus() : act({ type: 'add' })} />
+  );
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <StatusBar barStyle="dark-content" backgroundColor="#F5F1E7" />
-      <ScrollView contentContainerStyle={styles.container}>
-        <View style={styles.header}>
-          <View style={styles.logoMark}>
-            <Text style={styles.logoIcon}>♠</Text>
-          </View>
-          <Text style={styles.logo}>BALoot PRO</Text>
-          <Text style={styles.subtitle}>حاسبة البلوت</Text>
-          <View style={styles.roundPill}>
-            <Text style={styles.roundText}>الجولة {round}</Text>
-          </View>
-        </View>
-
-        <View style={styles.sectionHeading}>
-          <Text style={styles.sectionTitle}>المباراة الحالية</Text>
-          <Text style={styles.sectionHint}>أدخل نقاط كل فريق</Text>
-        </View>
-
-        <View style={styles.teams}>
-          <View style={styles.teamCard}>
-            <Text style={styles.teamLabel}>الفريق الأول</Text>
-            <TextInput
-              style={styles.nameInput}
-              value={captain1}
-              onChangeText={setCaptain1}
-              placeholder="اسم القائد"
-              placeholderTextColor="#A9B8AE"
-              textAlign="center"
-            />
-            <Text style={styles.pointsCaption}>مجموع النقاط</Text>
-            <Text style={styles.total}>{total1}</Text>
-            <View style={styles.cardDivider} />
-            <Text style={styles.inputCaption}>نقاط الجولة</Text>
-            <TextInput
-              style={styles.scoreInput}
-              value={score1}
-              onChangeText={setScore1}
-              keyboardType="number-pad"
-              placeholder="0"
-              placeholderTextColor="#A9B8AE"
-              textAlign="center"
-            />
+    <View style={styles.page}>
+      <Image style={ui.fill} resizeMode="stretch" source={require('../assets/majlis/table.png')} accessible={false} />
+      <KeyboardAvoidingView style={ui.grow} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView ref={scroll} contentContainerStyle={[styles.content, {
+          paddingTop: safe.top + (tiny ? 4 : compact ? 9 : 16), paddingBottom: safe.bottom,
+          paddingHorizontal: padding,
+        }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false}>
+          <View style={[ui.rtl, styles.header]}>
+            <Brand small={narrow} />
+            {!finished && <Action label="مباراة جديدة" icon="new" kind="outline" onPress={() => open({ kind: 'restart' })} />}
           </View>
 
-          <View style={styles.teamCard}>
-            <Text style={styles.teamLabel}>الفريق الثاني</Text>
-            <TextInput
-              style={styles.nameInput}
-              value={captain2}
-              onChangeText={setCaptain2}
-              placeholder="اسم القائد"
-              placeholderTextColor="#A9B8AE"
-              textAlign="center"
-            />
-            <Text style={styles.pointsCaption}>مجموع النقاط</Text>
-            <Text style={styles.total}>{total2}</Text>
-            <View style={styles.cardDivider} />
-            <Text style={styles.inputCaption}>نقاط الجولة</Text>
-            <TextInput
-              style={styles.scoreInput}
-              value={score2}
-              onChangeText={setScore2}
-              keyboardType="number-pad"
-              placeholder="0"
-              placeholderTextColor="#A9B8AE"
-              textAlign="center"
-            />
-          </View>
-        </View>
-
-        <TouchableOpacity
-          style={[styles.addButton, matchFinished && styles.addButtonDisabled]}
-          onPress={addRound}
-          activeOpacity={0.85}
-          disabled={matchFinished}
-        >
-          <Text style={styles.addButtonText}>
-            {matchFinished ? 'انتهت المباراة' : 'احتساب الجولة'}
-          </Text>
-        </TouchableOpacity>
-
-        <View style={styles.resultCard}>
-          <Text style={styles.resultTitle}>نتيجة المباراة</Text>
-          <Text style={styles.resultValue}>
-            {winner
-              ? `الفائز: ${winner}`
-              : total1 >= winningScore && total1 === total2
-              ? 'تعادل عند حد الفوز، أضف جولة أخرى'
-              : total1 > total2
-              ? `المتقدم: ${captain1}`
-              : total2 > total1
-              ? `المتقدم: ${captain2}`
-              : 'تعادل'}
-          </Text>
-          <View style={styles.resultScores}>
-            <Text style={styles.resultScore}>{total1}</Text>
-            <Text style={styles.resultSeparator}>-</Text>
-            <Text style={styles.resultScore}>{total2}</Text>
-          </View>
-        </View>
-
-        {history.length > 0 && (
-          <View style={styles.historyCard}>
-            <Text style={styles.sectionTitle}>سجل الجولات</Text>
-            <View style={styles.historyHeader}>
-              <Text style={styles.historyText}>الجولة</Text>
-              <Text style={styles.historyText}>{captain1}</Text>
-              <Text style={styles.historyText}>{captain2}</Text>
+          <View style={[styles.main, { paddingVertical: tiny ? 4 : 9 }]}>
+            <View style={[ui.row, { gap: narrow ? 6 : 12 }]}>
+              <Ornament />
+              <Text accessibilityRole="header" accessibilityLiveRegion="polite" numberOfLines={1} adjustsFontSizeToFit
+                maxFontSizeMultiplier={1.15} style={[ui.text, ui.bold, { fontSize: compact ? 25 : 29,
+                  lineHeight: compact ? 37 : 46, flexShrink: 1 }]}>{title}</Text>
+              <Ornament flip />
             </View>
-            {history.slice().reverse().map((item) => (
-              <View style={styles.historyRow} key={item.round}>
-                <Text style={styles.historyText}>{item.round}</Text>
-                <Text style={styles.historyText}>{item.score1}</Text>
-                <Text style={styles.historyText}>{item.score2}</Text>
+            <View style={[ui.rtl, { gap: 7, marginBottom: spacing }]}>
+              <Icon name="cup" size={18} />
+              <Text style={[ui.text, styles.goal]}>{target}</Text>
+            </View>
+            {/* Fixed physical sides on both RTL and LTR devices. */}
+            <View style={ui.rtl}>
+              {card(0)}
+              <View style={[styles.vs, { width: gap, height: cardHeight * .62 }]}>
+                <View style={styles.rule} />
+                <Text allowFontScaling={false} style={styles.letters}>VS</Text>
+                <View style={styles.rule} />
               </View>
-            ))}
+              {card(1)}
+            </View>
+            {winner === null ? (
+              <>
+                <View style={[ui.row, { gap: 16, marginTop: spacing, marginBottom: compact ? 7 : 13 }]}>
+                  <View style={ui.line} />
+                  <Text style={[ui.text, ui.bold, { fontSize: 17, lineHeight: 26 }]}>نقاط الجولة</Text>
+                  <View style={ui.line} />
+                </View>
+                <View style={[ui.rtl, { gap }]}>{stepper(0)}{stepper(1)}</View>
+                {!!message.error && <Text accessibilityRole="alert" style={[ui.text, ui.error]}>{message.error}</Text>}
+                <Action label="تسجيل الجولة" icon="plus" kind="primary" height={tiny ? 48 : compact ? 54 : 63}
+                  style={{ marginTop: spacing }} onPress={() => act({ type: 'add' })} />
+              </>
+            ) : (
+              <View style={{ marginTop: spacing + 8 }}>
+                <View style={[ui.rtl, { gap: 10 }]}>
+                  <Icon name="cup" size={29} />
+                  <Text accessibilityLiveRegion="polite" style={[ui.text, ui.bold, styles.congrats]}>
+                    فاز فريق {match.names[winner]}
+                  </Text>
+                </View>
+                <Text style={[ui.text, { marginTop: 5 }]}>{margin(Math.abs(totals[0] - totals[1]))}</Text>
+                <Action label="مباراة جديدة" icon="new" kind="primary" height={compact ? 52 : 63}
+                  style={{ marginTop: spacing }} onPress={() => open({ kind: 'restart' })} />
+              </View>
+            )}
+
+            <View style={[ui.rtl, styles.nav, { marginTop: compact ? 6 : 14 }]}>
+              <Action label="سجل الجولات" icon="clock" style={ui.grow} onPress={() => open({ kind: 'history' })} />
+              {!finished && <>
+                <View style={styles.separator} />
+                <Action label="تراجع" icon="undo" disabled={!match.rounds.length} style={ui.grow}
+                  onPress={() => open({ kind: 'undo' })} />
+              </>}
+            </View>
           </View>
-        )}
 
-        <TouchableOpacity style={styles.resetButton} onPress={resetMatch}>
-          <Text style={styles.resetText}>إعادة ضبط المباراة</Text>
-        </TouchableOpacity>
-
-        <Text style={styles.footer}>صُمّم لعشاق البلوت ♠</Text>
-      </ScrollView>
-    </SafeAreaView>
+          <View style={[ui.rtl, { gap: 6, marginBottom: compact ? 6 : 16 }]}>
+            {status === 'saved' && <Icon name="saved" color="#BDD5C9" size={17} />}
+            <Text accessibilityLiveRegion="polite" style={[ui.text, styles.saved, status !== 'saved' && ui.error]}>
+              {status === 'saved' ? 'تُحفظ المباراة تلقائيًا على هذا الجهاز' :
+                status === 'failed' ? 'تعذّر حفظ التغييرات على هذا الجهاز.' : 'تعذّرت الاستعادة. ابدأ مباراة جديدة لتفعيل الحفظ.'}
+            </Text>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+      <Image source={require('../assets/majlis/trim.png')} style={styles.trim} resizeMode="stretch" accessible={false} />
+      {!!message.notice && !finished && (
+        <View style={[styles.toast, { top: safe.top + 9 }]} pointerEvents="none">
+          <Text accessibilityLiveRegion="polite" style={[ui.text, { color: ink }]}>{message.notice}</Text>
+        </View>
+      )}
+      {sheet && <MatchSheet sheet={sheet} match={match} close={() => setSheet(null)} act={act} />}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: '#F5F1E7',
-  },
-  container: {
-    padding: 18,
-    paddingBottom: 35,
-  },
-  loading: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  header: {
-    alignItems: 'center',
-    marginTop: 18,
-    marginBottom: 28,
-  },
-  logoMark: {
-    width: 48,
-    height: 48,
-    borderRadius: 16,
-    backgroundColor: '#075B3D',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 9,
-  },
-  logoIcon: {
-    color: '#E5C982',
-    fontSize: 27,
-  },
-  logo: {
-    color: '#075B3D',
-    fontSize: 25,
-    fontWeight: '900',
-    letterSpacing: 1,
-  },
-  subtitle: {
-    color: '#7B806F',
-    fontSize: 14,
-    marginTop: 4,
-  },
-  roundPill: {
-    backgroundColor: '#E8E1D0',
-    paddingHorizontal: 22,
-    paddingVertical: 8,
-    borderRadius: 20,
-    marginTop: 15,
-  },
-  roundText: {
-    color: '#075B3D',
-    fontWeight: 'bold',
-    fontSize: 14,
-  },
-  sectionHeading: {
-    marginBottom: 14,
-  },
-  sectionTitle: {
-    color: '#174C38',
-    fontSize: 19,
-    fontWeight: 'bold',
-    textAlign: 'center',
-  },
-  sectionHint: {
-    color: '#8B8B7D',
-    textAlign: 'center',
-    fontSize: 13,
-    marginTop: 4,
-  },
-  teams: {
-    flexDirection: 'row-reverse',
-    gap: 10,
-  },
-  teamCard: {
-    flex: 1,
-    backgroundColor: '#075B3D',
-    borderRadius: 18,
-    padding: 12,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#D5C18D',
-  },
-  teamLabel: {
-    color: '#E8D5A5',
-    fontSize: 15,
-    fontWeight: 'bold',
-    marginBottom: 12,
-  },
-  nameInput: {
-    width: '100%',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 10,
-    color: '#174C38',
-    fontSize: 16,
-    fontWeight: 'bold',
-    paddingVertical: 10,
-    marginBottom: 16,
-  },
-  pointsCaption: {
-    color: '#D1DED5',
-    fontSize: 12,
-  },
-  total: {
-    color: '#F2D58F',
-    fontSize: 36,
-    fontWeight: '900',
-    marginVertical: 3,
-  },
-  cardDivider: {
-    height: 1,
-    backgroundColor: '#57816B',
-    width: '100%',
-    marginVertical: 12,
-  },
-  inputCaption: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    marginBottom: 8,
-  },
-  scoreInput: {
-    width: '100%',
-    backgroundColor: '#F5F1E7',
-    borderRadius: 10,
-    color: '#075B3D',
-    fontSize: 25,
-    fontWeight: 'bold',
-    paddingVertical: 9,
-  },
-  addButton: {
-    backgroundColor: '#075B3D',
-    borderRadius: 14,
-    paddingVertical: 16,
-    alignItems: 'center',
-    marginTop: 20,
-    elevation: 2,
-  },
-  addButtonText: {
-    color: '#FFFFFF',
-    fontSize: 17,
-    fontWeight: 'bold',
-  },
-  addButtonDisabled: {
-    opacity: 0.55,
-  },
-  resultCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 18,
-    marginTop: 17,
-    borderWidth: 1,
-    borderColor: '#E4DDCC',
-    alignItems: 'center',
-  },
-  resultTitle: {
-    color: '#7D806F',
-    fontSize: 14,
-  },
-  resultValue: {
-    color: '#075B3D',
-    fontSize: 18,
-    fontWeight: 'bold',
-    marginTop: 7,
-  },
-  resultScores: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 18,
-    marginTop: 8,
-  },
-  resultScore: {
-    color: '#174C38',
-    fontSize: 27,
-    fontWeight: '900',
-  },
-  resultSeparator: {
-    color: '#B9A36D',
-    fontSize: 22,
-  },
-  historyCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
-    marginTop: 18,
-    borderWidth: 1,
-    borderColor: '#E4DDCC',
-  },
-  historyHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderColor: '#E8E1D0',
-  },
-  historyRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: 11,
-    borderBottomWidth: 1,
-    borderColor: '#F0ECE3',
-  },
-  historyText: {
-    color: '#315B45',
-    fontSize: 14,
-    fontWeight: '600',
-    flex: 1,
-    textAlign: 'center',
-  },
-  resetButton: {
-    alignItems: 'center',
-    padding: 14,
-    marginTop: 12,
-  },
-  resetText: {
-    color: '#A15D4C',
-    fontSize: 14,
-    fontWeight: 'bold',
-  },
-  footer: {
-    color: '#999482',
-    textAlign: 'center',
-    fontSize: 12,
-    marginTop: 12,
-  },
+  page: { direction: 'ltr', flex: 1, backgroundColor: '#052D26' },
+  content: { flexGrow: 1, alignItems: 'center', justifyContent: 'space-between' },
+  header: { width: '100%', maxWidth: 1100, justifyContent: 'space-between' },
+  main: { width: '100%', maxWidth: 682 },
+  goal: { color: gold, fontSize: 15, lineHeight: 24 },
+  vs: { alignItems: 'center', justifyContent: 'center', gap: 10 },
+  letters: { fontFamily: 'Score', color: gold, fontSize: 14, letterSpacing: -.6, transform: [{ skewX: '-12deg' }] },
+  rule: { width: 1, flex: 1, backgroundColor: '#E6C68555' },
+  congrats: { fontSize: 25, flexShrink: 1, color: gold },
+  nav: { maxWidth: 460, width: '100%', alignSelf: 'center' },
+  separator: { width: 1, height: 22, backgroundColor: '#FFFFFF38' },
+  saved: { fontSize: 13, lineHeight: 20, color: '#BDD5C9', flexShrink: 1 },
+  trim: { width: '100%', height: 12, opacity: .7 },
+  toast: { position: 'absolute', alignSelf: 'center', maxWidth: '93%', borderRadius: 16, paddingVertical: 10,
+    paddingHorizontal: 18, backgroundColor: '#FFF7E4', boxShadow: '0 6px 28px #001A1677' },
 });
