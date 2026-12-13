@@ -1,10 +1,11 @@
 import type { ComponentRef, Ref } from 'react';
 import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { TARGET, teams, type Side } from './match';
+import { scoreMetrics } from './layout';
 import { cream, Icon, ui } from './ui';
 
-export function ScoreCard({ side, total, name, height, winner, tiebreak, onEdit, small }: {
-  side: Side; total: number; name: string; height: number; winner: Side | null;
+export function ScoreCard({ side, total, name, width, height, winner, tiebreak, onEdit, small }: {
+  side: Side; total: number; name: string; width: number; height: number; winner: Side | null;
   tiebreak: boolean; onEdit: () => void; small: boolean;
 }) {
   const color = side === 0 ? '#06503C' : '#BA3F44';
@@ -32,13 +33,12 @@ export function ScoreCard({ side, total, name, height, winner, tiebreak, onEdit,
         <View style={styles.score}>
           <Text allowFontScaling={false} adjustsFontSizeToFit minimumFontScale={0.22} numberOfLines={1}
             accessibilityLabel={'مجموع ' + teams[side] + ' ' + total}
-            style={[styles.number, { color: side === 0 ? '#084535' : '#AA3439',
-              fontSize: Math.min(height * .345, 184 / Math.max(1, String(total).length) * (small ? .89 : 1.15)) }]}>
+            style={[styles.number, scoreMetrics(width, height, total), { color: side === 0 ? '#084535' : '#AA3439' }]}>
             {total}
           </Text>
         </View>
         <View style={styles.track}>
-          <View style={{ height: '100%', borderRadius: 6, width: Math.min(100, total * 100 / TARGET) + '%' as `${number}%`,
+          <View style={{ height: '100%', borderRadius: 6, width: `${Math.min(100, total * 100 / TARGET)}%`,
             backgroundColor: side === 0 ? '#0B7154' : '#C54A50' }} />
         </View>
         <Text maxFontSizeMultiplier={1.08} style={[ui.text, styles.remaining, { marginTop: height * .03 },
@@ -83,8 +83,8 @@ const styles = StyleSheet.create({
   keyline: { position: 'absolute', top: 5, bottom: 5, start: 5, end: 5, borderWidth: 1,
     borderColor: '#BD94556B', borderRadius: 14 },
   edit: { maxWidth: '90%', gap: 6 },
-  score: { flex: 1, width: '85%', alignItems: 'center', justifyContent: 'center' },
-  number: { fontFamily: 'Score', includeFontPadding: false, letterSpacing: -2.5, paddingEnd: 3, textAlign: 'center' },
+  score: { flex: 1, width: '90%', alignItems: 'center', justifyContent: 'center' },
+  number: { flexShrink: 0, fontFamily: 'Score', includeFontPadding: false, paddingEnd: 3, textAlign: 'center' },
   track: { backgroundColor: '#E8E5D8', alignItems: 'flex-end', height: 5, width: '70%', borderRadius: 5 },
   remaining: { color: '#52645A', fontSize: 14, lineHeight: 22 },
   stepper: { flex: 1, minWidth: 0, borderRadius: 16, borderWidth: 1, borderColor: '#D3E7D357', backgroundColor: '#124C40EF' },

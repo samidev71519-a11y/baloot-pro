@@ -52,6 +52,8 @@ export default function HomeScreen() {
   const narrow = width < 370;
   const spacing = tiny ? 10 : compact ? 15 : Math.min(25, available * .028);
   const gap = narrow ? 28 : Math.min(width * .088, 62);
+  const padding = Math.max(narrow ? 10 : 16, safe.left, safe.right);
+  const cardWidth = (Math.min(682, width - 2 * padding) - gap) / 2;
   const cardHeight = tiny ? 190 : Math.min(312, Math.max(204, Math.min(width * .62, available * .341)));
   const { totals, round, winner, tiebreak } = board(match);
   const finished = winner !== null;
@@ -78,7 +80,7 @@ export default function HomeScreen() {
   };
 
   const card = (side: Side) => (
-    <ScoreCard side={side} height={cardHeight} name={match.names[side]} total={totals[side]}
+    <ScoreCard side={side} width={cardWidth} height={cardHeight} name={match.names[side]} total={totals[side]}
       small={narrow || tiny} tiebreak={tiebreak} winner={winner} onEdit={() => open({ kind: 'rename', side })} />
   );
   const stepper = (side: Side) => (
@@ -94,7 +96,7 @@ export default function HomeScreen() {
       <KeyboardAvoidingView style={ui.grow} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView ref={scroll} contentContainerStyle={[styles.content, {
           paddingTop: safe.top + (tiny ? 4 : compact ? 9 : 16), paddingBottom: safe.bottom,
-          paddingHorizontal: Math.max(narrow ? 10 : 16, safe.left, safe.right),
+          paddingHorizontal: padding,
         }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false}>
           <View style={[ui.rtl, styles.header]}>
             <Brand small={narrow} />
